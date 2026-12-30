@@ -11,7 +11,7 @@ import { FOOD_GROUPS, weightedPicks } from '@/lib/score';
 import { sfx } from '@/lib/sfx';
 
 const GROUP_ICON = Object.fromEntries(FOOD_GROUPS.map((g) => [g.key, g.icon]));
-export const GROUP_PASTEL = { 한식: '#FF9B85', 중식: '#FFC94D', 일식: '#7FB2FF', 양식: '#6FD3A4', 기타: '#C3A3FF' };
+export const GROUP_PASTEL = { 한식: '#FF9B85', 중식: '#FFC94D', 일식: '#7FB2FF', 양식: '#6FD3A4', 간식: '#FFB3D1', 기타: '#C3A3FF' };
 
 const INK = '#2B2A4C';
 const W = 340;

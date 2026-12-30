@@ -69,6 +69,39 @@ function mealWord(h) {
   return '야식';
 }
 
+// ── 검색: 메뉴 이름으로 찾기 (가게 이름 + 카카오 분류에서 찾음) ──
+// 같은 뜻의 다른 표기도 함께 찾아줌 (예: 라면 ↔ 라멘)
+const ALIASES = {
+  라면: ['라멘'], 라멘: ['라면'], 돈까스: ['돈카츠', '돈가스'], 돈가스: ['돈까스', '돈카츠'], 돈카츠: ['돈까스', '돈가스'],
+  짜장: ['자장', '중국요리'], 짜장면: ['자장', '중국요리'], 짬뽕: ['중국요리'], 치킨: ['닭강정', '통닭'], 닭: ['치킨', '닭갈비', '찜닭'],
+  디저트: ['제과', '베이커리', '아이스크림', '케이크', '도넛', '와플', '떡'], 빵: ['제과', '베이커리'], 케이크: ['제과'],
+  고기: ['육류', '고기', '갈비', '삼겹', '곱창'], 술: ['술집', '호프', '이자카야', '포차'], 국밥: ['국밥', '순대', '해장국'],
+  햄버거: ['버거'], 버거: ['햄버거'], 초밥: ['스시', '회'], 스시: ['초밥'], 마라탕: ['마라'], 마라: ['마라탕', '훠궁'],
+};
+const norm = (s = '') => s.toLowerCase().replace(/\s+/g, '');
+function matchQuery(p, q) {
+  const text = norm(`${p.name}${p.category}${p.group || ''}`);
+  return q.split(/\s+/).filter(Boolean).every((w) => {
+    const k = norm(w);
+    return [k, ...(ALIASES[k] || []).map(norm)].some((t) => text.includes(t));
+  });
+}
+
+// 브라우저에 저장해 두는 값 (즐겨찾기·내 필터). 저장이 막힌 브라우저에서도 사이트는 그대로 동작
+function loadLocal(key, fallback) {
+  try {
+    const v = window.localStorage.getItem(key);
+    return v ? JSON.parse(v) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function saveLocal(key, value) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
 function NumberField({ label, value, onChange, unit }) {
   return (
     <label className="num">
@@ -111,11 +144,72 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
   const [blogQuota, setBlogQuota] = useState(false); // 오늘 네이버 무료 한도를 다 썼는지
   const [meal, setMeal] = useState('오늘');
   const [mute, setMute] = useState(false);
+  const [query, setQuery] = useState(''); // 🔍 메뉴·가게 검색
+  const [sheetId, setSheetId] = useState(null); // 지도 위에 띄운 가게 카드
+  const [favs, setFavs] = useState({}); // ⭐ 즐겨찾기 { id: 가게 이름 }
+  const [favOnly, setFavOnly] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false); // 거리·색깔 필터 펼치기
+  const [savedFilter, setSavedFilter] = useState(null); // 💾 내 필터
+  const [toast, setToast] = useState('');
+  const [visible, setVisible] = useState(40); // 리스트는 40곳씩 보여줌 (500곳을 한 번에 그리면 휴대폰이 버벅여서)
+  const [installEvt, setInstallEvt] = useState(null); // 📱 홈 화면에 추가 (안드로이드 크롬)
 
   useEffect(() => {
     setMeal(mealWord(new Date().getHours()));
     setMute(isMuted());
+    setFavs(loadLocal('golabap-favs', {}));
+    setSavedFilter(loadLocal('golabap-filter', null));
+    const onPrompt = (e) => {
+      e.preventDefault();
+      setInstallEvt(e);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
   }, []);
+
+  function showToast(msg) {
+    setToast(msg);
+    setTimeout(() => setToast((t) => (t === msg ? '' : t)), 2400);
+  }
+
+  function toggleFav(p) {
+    setFavs((f) => {
+      const next = { ...f };
+      if (next[p.id]) delete next[p.id];
+      else next[p.id] = p.name;
+      saveLocal('golabap-favs', next);
+      return next;
+    });
+  }
+
+  // 💾 지금 고른 조건을 저장했다가 다음에 한 번에 불러오기
+  function saveFilter() {
+    const f = { radius, sort, categories, colors, weatherOn, gongang: { ...gongang } };
+    saveLocal('golabap-filter', f);
+    setSavedFilter(f);
+    showToast('💾 지금 조건을 저장했어요');
+  }
+  function loadFilter() {
+    if (!savedFilter) return;
+    const f = savedFilter;
+    setRadius(f.radius ?? 1000);
+    setSort(f.sort ?? 'score');
+    setCategories(f.categories ?? []);
+    setColors(f.colors ?? []);
+    setWeatherOn(!!f.weatherOn);
+    if (f.gongang) setGongang((g) => ({ ...g, ...f.gongang }));
+    showToast('📂 저장한 조건을 불러왔어요');
+  }
+
+  function installApp() {
+    if (installEvt) {
+      installEvt.prompt();
+      setInstallEvt(null);
+      return;
+    }
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    showToast(ios ? '사파리 아래 공유 버튼 → "홈 화면에 추가"를 눌러 주세요' : '브라우저 메뉴(⋮) → "홈 화면에 추가"를 눌러 주세요');
+  }
 
   // 버튼·아이콘을 누를 때마다 귀여운 효과음 (눌린 것 종류에 따라 다른 소리)
   useEffect(() => {
@@ -242,18 +336,36 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
     () =>
       filterAndScore(data.places, {
         radius: effRadius, categories, colors, newOnly, oldOnly, hideClosed, gongang, weatherOn, weather,
-        sort: hasBlog ? sort : 'distance',
+        // 빠밥 모드는 급하니까 가까운 순으로
+        sort: quick ? 'distance' : hasBlog ? sort : 'distance',
       }),
-    [data.places, effRadius, categories, colors, newOnly, oldOnly, hideClosed, gongang, weatherOn, weather, sort, hasBlog]
+    [data.places, effRadius, categories, colors, newOnly, oldOnly, hideClosed, gongang, weatherOn, weather, sort, hasBlog, quick]
   );
+
+  // 검색어·즐겨찾기까지 거른 최종 목록 (지도·리스트·뽑기 모두 이 목록 기준)
+  const favIds = Object.keys(favs);
+  const shown = useMemo(() => {
+    let l = list;
+    if (favOnly) l = l.filter((p) => favs[p.id]);
+    if (query.trim()) l = l.filter((p) => matchQuery(p, query.trim()));
+    return l;
+  }, [list, favOnly, favs, query]);
+  useEffect(() => setVisible(40), [effRadius, categories, colors, query, favOnly, sort, quick]);
 
   const hasLicense = data.places.some((p) => p.license);
   const isMock = data.sources?.places === 'mock';
 
+  // 지도에서 핀을 누르면 리스트로 내려가지 않고, 지도 위에 가게 카드를 바로 띄움
   const select = useCallback((id) => {
     setSelectedId(id);
     setOpenId(id);
-    document.getElementById(`card-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    setSheetId(id);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && setSheetId(null);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   function toggleCategory(c) {
@@ -265,7 +377,7 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
   }
 
   function roulette() {
-    if (!list.length) return;
+    if (!shown.length) return;
     setDrawing(true);
   }
 
@@ -276,6 +388,7 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
     setPicks(ps);
     setSelectedId(chosenId);
     setOpenId(chosenId);
+    setSheetId(chosenId);
     if (window.innerWidth < 900) {
       window.scrollTo({ top: 0, behavior: 'smooth' }); // 휴대폰: 위쪽 지도로 올라감
     } else {
@@ -283,8 +396,9 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
     }
   }, []);
 
-  const pickIds = picks.filter((p) => list.some((x) => x.id === p.id)).map((p) => p.id);
-  const pickList = pickIds.map((id) => list.find((x) => x.id === id));
+  const pickIds = picks.filter((p) => shown.some((x) => x.id === p.id)).map((p) => p.id);
+  const pickList = pickIds.map((id) => shown.find((x) => x.id === id));
+  const sheetPlace = sheetId ? shown.find((p) => p.id === sheetId) : null;
 
   function useMyLocation() {
     if (!navigator.geolocation) return;
@@ -345,10 +459,10 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
           <p className="rush-sub">{gongang.on ? <>다음 수업까지 <b>{gongang.left}분</b>!</> : <>얼른 먹고 오자!</>}</p>
         </div>
       )}
-      {drawing && <LottoDraw candidates={list} rush={rush} onDone={finishDraw} onClose={() => setDrawing(false)} />}
+      {drawing && <LottoDraw candidates={shown} rush={rush} onDone={finishDraw} onClose={() => setDrawing(false)} />}
       {/* ── 전체 화면 지도 ── */}
       <div className="map-layer">
-        <MapView center={center} radius={gongang.on ? Math.max(effRadius, 50) : radius} places={list} selectedId={selectedId} onSelect={select} pickIds={pickIds} />
+        <MapView center={center} radius={gongang.on ? Math.max(effRadius, 50) : radius} places={shown} selectedId={selectedId} onSelect={select} pickIds={pickIds} favIds={favIds} />
       </div>
 
       {/* ── 지도 위 음식 종류 알약 버튼 ── */}
@@ -381,6 +495,37 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
         title={where === centerName ? '내 위치로' : '학교로'} aria-label={where === centerName ? '내 위치로' : '학교로'}>
         {where === centerName ? '📍' : '🏫'}
       </button>
+
+      {/* ── 지도 위 가게 카드 (핀을 누르면 뜨) ── */}
+      {sheetPlace && (
+        <div className="sheet" role="dialog" aria-label={`${sheetPlace.name} 정보`}>
+          <button className="sheet-close" onClick={() => setSheetId(null)} aria-label="닫기">✕</button>
+          <div className="sheet-top">
+            <span className="food-icon" aria-hidden="true" style={{ '--pick': GROUP_PASTEL[sheetPlace.group] }}>{GROUP_ICON[sheetPlace.group]}</span>
+            <div className="sheet-title">
+              <b>{sheetPlace.name}</b>
+              <span>{sheetPlace.group} · {subCategory(sheetPlace.category)}</span>
+            </div>
+            <button className={`fav${favs[sheetPlace.id] ? ' on' : ''}`} onClick={() => toggleFav(sheetPlace)}
+              aria-pressed={!!favs[sheetPlace.id]} aria-label="즐겨찾기" title="즐겨찾기">{favs[sheetPlace.id] ? '⭐' : '☆'}</button>
+          </div>
+          <Stats p={sheetPlace} showBlog={hasBlog} />
+          <p className="sheet-line">📍 {sheetPlace.address}</p>
+          {sheetPlace.phone && <p className="sheet-line">📞 <a href={`tel:${sheetPlace.phone}`}>{sheetPlace.phone}</a></p>}
+          {gongang.on && <p className="sheet-line">⏱️ 왕복하고 먹고 오면 총 {sheetPlace.tripMinutes}분</p>}
+          <div className="sheet-actions">
+            <a className="sheet-btn sheet-btn--main" target="_blank" rel="noreferrer"
+              href={sheetPlace.id.startsWith('osm-') ? `https://map.kakao.com/link/search/${encodeURIComponent(sheetPlace.name)}` : sheetPlace.url}>
+              🍽️ 메뉴·리뷰 보기
+            </a>
+            <a className="sheet-btn" target="_blank" rel="noreferrer"
+              href={`https://map.kakao.com/link/by/walk/${encodeURIComponent(sheetPlace.name)},${sheetPlace.lat},${sheetPlace.lng}`}>
+              🚶 길찾기
+            </a>
+          </div>
+        </div>
+      )}
+      {toast && <div className="toast" role="status">{toast}</div>}
 
       {/* ── 왼쪽 패널 ── */}
       <aside className="panel">
@@ -424,58 +569,36 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
             <div className="banner banner--warn">😴 오늘 블로그 후기 수 무료 한도를 다 써서 후기 수는 쉬는 중이에요. 내일 자동으로 돌아와요!</div>
           )}
 
-          <section className="block">
-            <h2>📏 얼마나 멀리?</h2>
-            <Segmented label="반경" value={gongang.on ? null : radius} onChange={setRadius}
-              options={RADII.map((r) => [r, r >= 1000 ? `${r / 1000}km` : `${r}m`, gongang.on])} />
-            {gongang.on && (
-              <p className="hint hint--gong">
-                ⏱️ 공강 모드가 거리를 정하고 있어요 · {gongRadius <= 0 ? <b>시간이 부족해요</b> : gongRadius >= Math.max(...RADII) ? <b>시간 넉넉! 1.5km 전부</b> : <b>약 {Math.round(gongRadius / 10) * 10}m (편도 {Math.floor(walkBudget)}분)</b>}
-              </p>
-            )}
-            <h2>↕️ 어떤 순서로?</h2>
-            <Segmented
-              label="정렬"
-              value={hasBlog ? sort : 'distance'}
-              onChange={setSort}
-              options={SORTS.map(([v, t]) => [v, t, !hasBlog && v !== 'distance'])}
-            />
-            {blogLoading && <p className="hint">후기 수 불러오는 중… {blogProgress.done}/{blogProgress.total}곳</p>}
-            {!hasBlog && !loading && !blogLoading && <p className="hint">{blogQuota ? '후기 수가 쉬는 중이라 가까운 순으로 보여드려요.' : '네이버 키를 넣으면 추천순과 후기 많은 순이 켜져요.'}</p>}
-          </section>
-
-          <section className="block">
-            <h2>
-              🎨 색깔로 고르기 {colors.length > 0 && <button className="link" onClick={() => setColors([])}>해제</button>}
-            </h2>
-            <div className="circles">
-              {FOOD_COLORS.map((c) => (
-                <button key={c.key} className={`circle${colors.includes(c.key) ? ' on' : ''}`} aria-pressed={colors.includes(c.key)}
-                  onClick={() => toggleColor(c.key)} disabled={!counts.color[c.key]} title={c.label}>
-                  <span className="circle-dot" style={{ background: c.swatch }} aria-hidden="true">{COLOR_ICON[c.key]}</span>
-                  <b>{c.desc}</b>
-                  <em>{counts.color[c.key] || 0}곳</em>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section className="block">
-            <h2>✨ 특별 필터</h2>
-            <div className="chips">
+          {/* ── 자주 쓰는 것: 검색 · 공강/빠밥/즐겨찾기 · 뽑기 ── */}
+          <section className="block block--top">
+            <label className="search">
+              <span aria-hidden="true">🔍</span>
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} enterKeyHint="search"
+                placeholder="먹고 싶은 메뉴나 가게 (예: 마라탕, 돈까스)" aria-label="메뉴나 가게 이름으로 찾기" />
+              {query && <button className="search-clear" onClick={() => setQuery('')} aria-label="검색어 지우기">✕</button>}
+            </label>
+            <div className="chips chips--quick">
               <Chip icon="⏱️" on={gongang.on} onClick={() => setGongang({ ...gongang, on: !gongang.on })}>공강 모드</Chip>
-              <Chip icon="🚨" on={quick} title="급하게 먹어야 할 때!" onClick={() => setQuick(!quick)}>빠밥</Chip>
+              <Chip icon="🚨" on={quick} title="급할 때! 가까운 순 + 빠른 뽑기" onClick={() => setQuick(!quick)}>빠밥</Chip>
+              <Chip icon="⭐" on={favOnly} disabled={!favIds.length && !favOnly} title={favIds.length ? '즐겨찾기한 가게만 보기' : '가게 카드의 ☆를 눌러 즐겨찾기해 보세요'}
+                onClick={() => setFavOnly(!favOnly)}>즐겨찾기 {favIds.length}</Chip>
             </div>
+            <p className="hint hint--modes">
+              <span>⏱️ <b>공강 모드</b> 다음 수업 전에 다녀올 수 있는 곳만</span>
+              <span>🚨 <b>빠밥</b> 급할 때! 가까운 순으로, 뽑기도 빠르게</span>
+            </p>
             {gongang.on && (
               <div className="gongang">
                 <NumberField label="다음 수업까지" unit="분" value={gongang.left} onChange={(v) => setGongang({ ...gongang, left: v })} />
                 <NumberField label="식사 시간" unit="분" value={gongang.eat} onChange={(v) => setGongang({ ...gongang, eat: v })} />
                 <NumberField label="주문·대기" unit="분" value={gongang.wait} onChange={(v) => setGongang({ ...gongang, wait: v })} />
-                <p className="hint">왕복 도보 + 식사 + 대기 시간이 남은 시간 안에 들어오는 곳만 보여줘요. 위에서 고른 거리보다 이 시간이 먼저예요.</p>
+                <p className="hint hint--gong">
+                  ⏱️ 공강 모드가 거리를 정하고 있어요 · {gongRadius <= 0 ? <b>시간이 부족해요</b> : gongRadius >= Math.max(...RADII) ? <b>시간 넉넉! 1.5km 전부</b> : <b>약 {Math.round(gongRadius / 10) * 10}m (편도 {Math.floor(walkBudget)}분)</b>}
+                </p>
               </div>
             )}
-            <button className="roulette" onClick={roulette} disabled={!list.length}>
-              <span className="dice" aria-hidden="true">🎲</span> 오늘 뭐 먹지? 뽑기!
+            <button className="roulette" onClick={roulette} disabled={!shown.length}>
+              <span className="dice" aria-hidden="true">🎲</span> {query.trim() ? `"${query.trim()}" 중에서 뽑기!` : '오늘 뭐 먹지? 뽑기!'}
             </button>
             {pickList.length > 0 && (
               <div className="picks">
@@ -487,7 +610,7 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
                   {pickList.map((p, i) => (
                     <li key={p.id}>
                       <button className={`pick-chip${p.id === selectedId ? ' on' : ''}`} style={{ '--pick': GROUP_PASTEL[p.group] }}
-                        onClick={() => { setSelectedId(p.id); setOpenId(p.id); }}>
+                        onClick={() => { setSelectedId(p.id); setOpenId(p.id); setSheetId(p.id); }}>
                         <i>{i + 1}</i>
                         <span className="ic" aria-hidden="true">{GROUP_ICON[p.group]}</span>
                         <span className="pick-text">
@@ -502,16 +625,65 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
             )}
           </section>
 
+          {/* ── 더 고르기 (접어 둠): 거리 · 색깔 · 내 조건 저장 ── */}
+          <section className="block block--more">
+            <button className="more-toggle" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>
+              <span>🔧 거리·색깔로 더 고르기</span>
+              <em>
+                {gongang.on ? '공강 거리' : radius >= 1000 ? `${radius / 1000}km` : `${radius}m`}
+                {colors.length > 0 && ` · ${colors.map((c) => COLOR_ICON[c]).join('')}`}
+              </em>
+              <span className="more-arrow" aria-hidden="true">{moreOpen ? '▴' : '▾'}</span>
+            </button>
+            {moreOpen && (
+              <div className="more-body">
+                <h2>📏 얼마나 멀리?</h2>
+                <Segmented label="반경" value={gongang.on ? null : radius} onChange={setRadius}
+                  options={RADII.map((r) => [r, r >= 1000 ? `${r / 1000}km` : `${r}m`, gongang.on])} />
+                {gongang.on && <p className="hint">⏱️ 공강 모드가 켜져 있어서 거리는 남은 시간으로 정해져요.</p>}
+                <h2>
+                  🎨 색깔로 고르기 {colors.length > 0 && <button className="link" onClick={() => setColors([])}>해제</button>}
+                </h2>
+                <div className="circles">
+                  {FOOD_COLORS.map((c) => (
+                    <button key={c.key} className={`circle${colors.includes(c.key) ? ' on' : ''}`} aria-pressed={colors.includes(c.key)}
+                      onClick={() => toggleColor(c.key)} disabled={!counts.color[c.key]} title={c.label}>
+                      <span className="circle-dot" style={{ background: c.swatch }} aria-hidden="true">{COLOR_ICON[c.key]}</span>
+                      <b>{c.desc}</b>
+                      <em>{counts.color[c.key] || 0}곳</em>
+                    </button>
+                  ))}
+                </div>
+                <div className="filter-save">
+                  <button onClick={saveFilter}>💾 지금 조건 저장</button>
+                  <button onClick={loadFilter} disabled={!savedFilter}>📂 내 조건 불러오기</button>
+                </div>
+                <p className="hint">음식 종류·거리·색깔·공강 시간을 이 기기에 저장해 두고 한 번에 불러와요.</p>
+              </div>
+            )}
+          </section>
+
           <div className="list-head">
-            <h2>{loading ? '맛집 찾는 중… 🍚' : error ? <span className="err">{error}</span> : <>🍽️ 근처 맛집 <b>{list.length}</b>곳</>}</h2>
+            <h2>
+              {loading ? '맛집 찾는 중… 🍚' : error ? <span className="err">{error}</span> : (
+                <>{query.trim() ? `🔍 "${query.trim()}"` : favOnly ? '⭐ 즐겨찾기' : '🍽️ 근처 맛집'} <b>{shown.length}</b>곳</>
+              )}
+            </h2>
+            <div className="list-sort">
+              <Segmented label="정렬" value={quick ? 'distance' : hasBlog ? sort : 'distance'} onChange={setSort}
+                options={SORTS.map(([v, t]) => [v, t, quick ? v !== 'distance' : !hasBlog && v !== 'distance'])} />
+            </div>
+            {quick && <p className="hint">🚨 빠밥 중이라 가까운 순으로 보여드려요.</p>}
+            {!quick && blogLoading && <p className="hint">후기 수 불러오는 중… {blogProgress.done}/{blogProgress.total}곳</p>}
+            {!quick && !hasBlog && !loading && !blogLoading && <p className="hint">{blogQuota ? '후기 수가 쉬는 중이라 가까운 순으로 보여드려요.' : '네이버 키를 넣으면 추천순과 후기 많은 순이 켜져요.'}</p>}
           </div>
 
           <ol className="cards">
-            {list.map((p, i) => {
+            {shown.slice(0, visible).map((p, i) => {
               const open = openId === p.id;
               return (
                 <li key={p.id} id={`card-${p.id}`} className={`card${p.id === selectedId ? ' card--on' : ''}`}>
-                  <button className="card-main" onClick={() => { setSelectedId(p.id); setOpenId(open ? null : p.id); }} aria-expanded={open}>
+                  <button className="card-main" onClick={() => { setSelectedId(p.id); setOpenId(open ? null : p.id); setSheetId(null); }} aria-expanded={open}>
                     <span className="food-icon" aria-hidden="true" title={p.group} style={{ '--pick': GROUP_PASTEL[p.group] }}>
                       {GROUP_ICON[p.group]}
                       <span className="rank">{i + 1}</span>
@@ -531,12 +703,15 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
                       <Stats p={p} showBlog={hasBlog} />
                     </span>
                   </button>
+                  <button className={`fav fav--card${favs[p.id] ? ' on' : ''}`} onClick={() => toggleFav(p)}
+                    aria-pressed={!!favs[p.id]} aria-label={`${p.name} 즐겨찾기`} title="즐겨찾기">{favs[p.id] ? '⭐' : '☆'}</button>
                   {open && (
                     <div className="detail">
                       <p>📍 {p.address}</p>
                       {p.phone && <p>📞 {p.phone}</p>}
                       {p.license?.permitDate && <p>📅 {p.license.permitDate.slice(0, 4)}년부터 영업 중</p>}
                       {gongang.on && <p>⏱️ 왕복하고 먹고 오면 총 {p.tripMinutes}분</p>}
+                      <a href={`https://map.kakao.com/link/by/walk/${encodeURIComponent(p.name)},${p.lat},${p.lng}`} target="_blank" rel="noreferrer" className="detail-walk">🚶 길찾기</a>
                       {p.url && !p.id.startsWith('osm-') && (
                         <a href={p.url} target="_blank" rel="noreferrer">카카오맵에서 메뉴·리뷰 보기 →</a>
                       )}
@@ -551,7 +726,10 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
               );
             })}
           </ol>
-          {!loading && !error && list.length === 0 && <p className="empty">{gongang.on && gongRadius <= 0 ? <>⏰ 시간이 부족해요!<br />남은 시간을 늘리거나 식사 시간을 줄여보세요.</> : <>🥲 조건에 맞는 곳이 없어요.<br />필터를 조금 풀어보세요!</>}</p>}
+          {shown.length > visible && (
+            <button className="more-list" onClick={() => setVisible((v) => v + 40)}>▾ 더 보기 <em>{shown.length - visible}곳 남음</em></button>
+          )}
+          {!loading && !error && shown.length === 0 && <p className="empty">{query.trim() ? <>🔍 "{query.trim()}" 가게를 못 찾았어요.<br />다른 말로 찾아보거나 거리를 늘려보세요!</> : favOnly ? <>⭐ 이 조건에 맞는 즐겨찾기가 없어요.</> : gongang.on && gongRadius <= 0 ? <>⏰ 시간이 부족해요!<br />남은 시간을 늘리거나 식사 시간을 줄여보세요.</> : <>🥲 조건에 맞는 곳이 없어요.<br />필터를 조금 풀어보세요!</>}</p>}
 
           {data.sources && (
             <dl className="sources">
@@ -562,6 +740,7 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
               {data.sources.places === 'osm' && <div><dt>지도 데이터</dt><dd>© OpenStreetMap contributors</dd></div>}
             </dl>
           )}
+          <button className="install" onClick={installApp}>📱 홈 화면에 추가해서 앱처럼 쓰기</button>
         </div>
       </aside>
     </div>

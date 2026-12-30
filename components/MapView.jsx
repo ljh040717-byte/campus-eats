@@ -31,13 +31,14 @@ function loadKakaoSdk() {
   });
 }
 
-function KakaoMap({ center, radius, places, selectedId, onSelect, onFail, pickIds = [] }) {
+function KakaoMap({ center, radius, places, selectedId, onSelect, onFail, pickIds = [], favIds = [] }) {
   const box = useRef(null);
   const map = useRef(null);
   const layers = useRef([]);
   const [ready, setReady] = useState(false);
   const skipPan = useRef(0);
   const pickKey = pickIds.join(',');
+  const favKey = favIds.join(',');
 
   useEffect(() => {
     let alive = true;
@@ -103,9 +104,12 @@ function KakaoMap({ center, radius, places, selectedId, onSelect, onFail, pickId
       const el = document.createElement('button');
       el.title = p.name;
       el.onclick = () => onSelect(p.id);
+      // 휴대폰에서 핀을 눌렀는데 지도가 대신 끌려가며 터치가 씹히는 문제 방지
+      el.onmousedown = el.ontouchstart = () => kakao.maps.event.preventMap();
+      const fav = favIds.includes(p.id) ? ' is-fav' : ''; // ⭐ 즐겨찾기한 가게
       if (pickNo >= 0) {
         // 후보 3곳: 크고 귀여운 핀 + 번호 + 이름표
-        el.className = `pin pin--pick${on ? ' pin--on' : ''}`;
+        el.className = `pin pin--pick${on ? ' pin--on' : ''}${fav}`;
         el.style.setProperty('--pick', GROUP_PASTEL[p.group] || '#fff');
         el.innerHTML = `<span class="pin-icon"></span><span class="pin-num">${pickNo + 1}</span><span class="pin-label"></span>`;
         el.querySelector('.pin-icon').textContent = GROUP_ICON[p.group] || '🍽️';
@@ -115,15 +119,15 @@ function KakaoMap({ center, radius, places, selectedId, onSelect, onFail, pickId
         );
         return;
       }
-      if (i >= ICON_PINS && !on) {
-        el.className = 'pin-mini';
+      if (i >= ICON_PINS && !on && !fav) {
+        el.className = `pin-mini${fav}`;
         el.style.setProperty('--pick', GROUP_PASTEL[p.group] || '#fff');
         layers.current.push(
           new kakao.maps.CustomOverlay({ map: map.current, position: new kakao.maps.LatLng(p.lat, p.lng), content: el, yAnchor: 0.5, xAnchor: 0.5, zIndex: 0 })
         );
         return;
       }
-      el.className = `pin${on ? ' pin--on' : ''}`;
+      el.className = `pin${on ? ' pin--on' : ''}${fav}`;
       el.style.setProperty('--pick', GROUP_PASTEL[p.group] || '#fff');
       const icon = document.createElement('span');
       icon.className = 'pin-icon';
@@ -146,7 +150,7 @@ function KakaoMap({ center, radius, places, selectedId, onSelect, onFail, pickId
         })
       );
     });
-  }, [ready, center, radius, places, selectedId, onSelect, pickKey]);
+  }, [ready, center, radius, places, selectedId, onSelect, pickKey, favKey]);
 
   // 새로 뽑힌 후보 3곳이 한눈에 보이도록 지도 범위를 맞춤
   useEffect(() => {
