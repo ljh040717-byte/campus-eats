@@ -3,9 +3,10 @@ import './globals.css';
 export const metadata = {
   title: '골라밥 -공릉편-',
   description: '오늘 뭐 먹지? 학교 근처 맛집을 골라주는 귀여운 밥 지도',
+  appleWebApp: { capable: true, title: '골라밥', statusBarStyle: 'default' },
 };
 
-export const viewport = { width: 'device-width', initialScale: 1 };
+export const viewport = { width: 'device-width', initialScale: 1, themeColor: '#FF6B5A' };
 
 export default function RootLayout({ children }) {
   return (
