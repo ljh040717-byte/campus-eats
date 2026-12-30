@@ -76,7 +76,7 @@ const ALIASES = {
   짜장: ['자장', '중국요리'], 짜장면: ['자장', '중국요리'], 짬뽕: ['중국요리'], 치킨: ['닭강정', '통닭'], 닭: ['치킨', '닭갈비', '찜닭'],
   디저트: ['제과', '베이커리', '아이스크림', '케이크', '도넛', '와플', '떡'], 빵: ['제과', '베이커리'], 케이크: ['제과'],
   고기: ['육류', '고기', '갈비', '삼겹', '곱창'], 술: ['술집', '호프', '이자카야', '포차'], 국밥: ['국밥', '순대', '해장국'],
-  햄버거: ['버거'], 버거: ['햄버거'], 초밥: ['스시', '회'], 스시: ['초밥'], 마라탕: ['마라'], 마라: ['마라탕', '훠궁'],
+  햄버거: ['버거'], 버거: ['햄버거'], 초밥: ['스시', '회'], 스시: ['초밥'], 마라탕: ['마라'], 마라: ['마라탕', '훠궈'],
 };
 const norm = (s = '') => s.toLowerCase().replace(/\s+/g, '');
 function matchQuery(p, q) {
@@ -496,7 +496,7 @@ export default function App({ defaultCenter, centerName, edition = '공릉편' }
         {where === centerName ? '📍' : '🏫'}
       </button>
 
-      {/* ── 지도 위 가게 카드 (핀을 누르면 뜨) ── */}
+      {/* ── 지도 위 가게 카드 (핀을 누르면 뜸) ── */}
       {sheetPlace && (
         <div className="sheet" role="dialog" aria-label={`${sheetPlace.name} 정보`}>
           <button className="sheet-close" onClick={() => setSheetId(null)} aria-label="닫기">✕</button>
